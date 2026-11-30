@@ -29,7 +29,7 @@ format:
     number-sections: true
     fig-cap-location: bottom
     tbl-cap-location: top
-bibliography: referencias.bib
+bibliography: 4.referencias/referencias.bib
 csl: https://raw.githubusercontent.com/citation-style-language/styles/master/associacao-brasileira-de-normas-tecnicas.csl 
 execute:
   echo: true

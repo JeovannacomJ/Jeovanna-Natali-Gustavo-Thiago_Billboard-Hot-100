@@ -55,7 +55,11 @@ ui <- dashboardPage(
         "Análise 5",
         tabName = "analise5",
         icon = icon("bar-chart")
-      )
+      ),
+      menuItem( #menu 7
+        "Análise 6",
+        tabName = "analise7",
+        icon = icon("bar-chart"))
     )
   ),
   
@@ -71,38 +75,47 @@ ui <- dashboardPage(
       
       #tabinicial  
       tabItem(
-        tabName = "analise0",
-        
-        jumbotron( #uma caixa para fazer a introdução
-          title = "O mapa dos hits da Billboard",
-          status = "info", #usar lead se quiser um subtítulo
-          "ideia inicial"
-        ),
+         tabName = "analise0",
+         fluidRow(
+           infoBox(
+             title = "O MAPA DOS HITS DA BILLBOARD",
+             subtitle = "Explore nas abas laterais a composição e tendências do ranking da billboard hot 100 - (dados de 1958 até 2024)", 
+             icon = icon("music"),
+             color = "info",      
+             fill = TRUE,         # Tinha feito inicialmente com jumbotron, utilizado IA porque não consegui mexer no tamanho do jumbotron
+             width = 12
+           )
+         ),
+      
         
         fluidRow( 
-          #colocando a primeira caixa 
-          box(
-           
-            status = "secondary",
-            title = "Quantidade de estreias de músicas no ranking",
-            subtitle = "divisão em décadas"
-          
-          ),
-          #segunda caixa
+          #espaço para o grafico
           box(
             status = "secondary",
-            title = "quantidade de estreias de artistas no ranking",
-            subtitle = "divisão em décadas"
+            title = "Aparições Semanais de Músicas por ano (Com Repetições)",
+            width = 12,
+            collapsible = TRUE,
+            plotOutput("grafico_entradas_por_ano", height = "320px")
+            )
           )
-          
-          ##inserir grafico direito  aqui          
-        )
         ),
-        
-      
-      #tab analise 1
+          
+         
+       # tab analise 1
       tabItem(
         tabName = "analise1",
+        fluidRow(
+          box(
+            width = 12,
+            title = "Estreias de musicas, cantores,compositores e produtores por ano"
+          )                         
+        )
+      ),
+        
+      
+      #tab analise 2
+      tabItem(
+        tabName = "analise2",
         fluidRow(
           box(
             width = 12,
@@ -111,23 +124,13 @@ ui <- dashboardPage(
         )
       ),
       
-      #tab analise 2
-      tabItem(
-        tabName = "analise2",
-        fluidRow(
-          box(
-            width = 12,
-            title = "Cantores que permaneceram no top 10 por mais tempo"
-          )
-        )
-      ),
       #tab analise 3
       tabItem(
         tabName = "analise3",
         fluidRow(
           box(
             width = 12,
-            title = "Cantores que compuseram suas proprias musicas(%)"
+            title = "Cantores que permaneceram no top 10 por mais tempo"
           )
         )
       ),
@@ -137,13 +140,23 @@ ui <- dashboardPage(
         fluidRow(
           box(
             width = 12,
-            title = "Relação entre Gênero dos Compositores e dos Cantores que interpretam suas musicas"
+            title = "Cantores que compuseram suas proprias musicas(%)"
           )
         )
       ),
       #tab analise 5
       tabItem(
         tabName = "analise5",
+        fluidRow(
+          box(
+            width = 12,
+            title = "Relação entre Gênero dos Compositores e dos Cantores que interpretam suas musicas"
+          )
+        )
+      ),
+      #tab analise 6
+      tabItem(
+        tabName = "analise6",
         fluidRow(
           box(
             width = 12,
