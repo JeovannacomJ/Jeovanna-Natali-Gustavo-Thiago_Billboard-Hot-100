@@ -9,7 +9,7 @@ source("3.interfaceuser_shiny/UI_Esqueleto.R",local = TRUE)
 
 
 
-# o server vai ficar em pasta separada! isso é só pra teste
+# o server vai ficar em pasta separada!
 #server <- function(input, output) {
    #}
 

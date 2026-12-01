@@ -58,7 +58,7 @@ ui <- dashboardPage(
       ),
       menuItem( #menu 7
         "Análise 6",
-        tabName = "analise7",
+        tabName = "analise6",
         icon = icon("bar-chart"))
     )
   ),
