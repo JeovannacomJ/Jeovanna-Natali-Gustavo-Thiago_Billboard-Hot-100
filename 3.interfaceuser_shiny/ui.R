@@ -137,6 +137,11 @@ ui <- dashboardPage(
           box(title = "Quem mais lança hits com ft.", status = "primary", width = 5,
               maximizable = TRUE, plotlyOutput("ft_artistas", height = "380px"),
               p(class = "nota", "Artistas principais com 2+ hits com participação no nº 1. Os convidados são contados pelo texto que vem depois de \"ft.\" no nome do hit."))
+        ),
+        fluidRow(
+          box(title = "Tabela completa de artistas (período filtrado)", status = "primary", width = 12,
+              collapsible = TRUE, maximizable = TRUE,
+              DT::DTOutput("tab_artistas"))
         )
       ),
       
@@ -426,6 +431,11 @@ ui <- dashboardPage(
           box(title = "Em que era cada gênero durou mais", status = "primary", width = 6,
               maximizable = TRUE, plotlyOutput("tempo_genero_era", height = "380px"),
               p(class = "nota", "Média de semanas no nº 1 por década. Só aparece o ponto onde o gênero tem 3+ hits na década."))
+        ),
+        fluidRow(
+          box(title = "Tabela de todas as músicas e semanas no nº 1", status = "primary", width = 12,
+              collapsible = TRUE, maximizable = TRUE,
+              DT::DTOutput("tab_tempo_musicas"))
         )
       ),
       
@@ -462,6 +472,11 @@ ui <- dashboardPage(
           box(title = "Composição de gêneros por década (% dos hits)", status = "primary", width = 5,
               maximizable = TRUE, plotlyOutput("div_composicao", height = "340px"),
               p(class = "nota", "Quanto mais uma única cor ocupa a barra, mais homogênea é a década."))
+        ),
+        fluidRow(
+          box(title = "Tabela de diversidade por ano", status = "primary", width = 12,
+              collapsible = TRUE, maximizable = TRUE,
+              DT::DTOutput("tab_diversidade"))
         )
       )
       

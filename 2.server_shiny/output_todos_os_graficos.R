@@ -1,12 +1,11 @@
 
 
 #chamando as abas que contem gráficos
-source("2.server_shiny/server.R", local = TRUE)
+source("2.server_shiny/Analises_gerais.R", local = TRUE)
 #source("2.server_shiny/Aba_inicio.R", local = TRUE)
 
   
 
- # ______________________________________________________________________
 # Server
 #______________________________________________________________________
 server <- function(input, output, session) {
@@ -56,7 +55,7 @@ server <- function(input, output, session) {
              annotations = list(list(   #legenda (caption) no canto inferior direito
                text = paste0("Total acumulado no período: ",
                              format(total, big.mark = ".", decimal.mark = ","), " aparições semanais"),
-               x = 1, y = -0.25, xref = "paper", yref = "paper", xanchor = "right",
+               x = 1, y = -0.28, xref = "paper", yref = "paper", xanchor = "right",
                showarrow = FALSE, font = list(size = 11, color = cinza))))
   })
   
@@ -218,6 +217,17 @@ server <- function(input, output, session) {
       mutate(dica = paste0(artista_principal, "<br>", n_ft, " hits com ft.<br>Convidados: ", com))
     precisa(d, "Nenhum artista com 2+ hits com ft. neste período")
     ponto_ranking(d, "n_ft", "artista_principal", "Nº de hits com ft. no nº 1", amarelo, d$dica)
+  })
+  
+  #TABELA - todos os artistas do periodo filtrado (mesma base dos rankings)
+  output$tab_artistas <- DT::renderDT({
+    d <- art_res() %>%
+      arrange(desc(hits), desc(semanas)) %>%
+      transmute(Artista = artista, Hits = hits, `Semanas no nº 1` = semanas,
+                `Média de semanas por hit` = round(media_sem, 1),
+                `Primeiro nº 1` = primeiro, `Último nº 1` = ultimo, `Carreira (anos)` = carreira)
+    precisa(d)
+    tabela_dt(d)
   })
   
   
@@ -760,6 +770,20 @@ server <- function(input, output, session) {
             marker = list(line = list(color = "white", width = 1))) %>%   #linha branca separa os generos
       estilo("Década", "% dos hits") %>%
       layout(barmode = "stack", legend = list(title = list(text = "Gênero")))
+  })
+  
+  #TABELA - valores por ano que alimentam os graficos de diversidade
+  #Simpson (gêneros e temas) vai de 0 a 1; as colunas de indice vao de 0 a 100
+  output$tab_diversidade <- DT::renderDT({
+    d <- div_ano() %>%
+      arrange(ano) %>%
+      transmute(Ano = ano, Hits = hits,
+                `Simpson gêneros` = round(genero, 3), `Simpson temas` = round(tema, 3),
+                `Índice gêneros` = round(genero_i), `Índice temas` = round(tema_i),
+                `Índice sonoridade` = round(som_i), `Índice instrumentos` = round(instrumentos_i),
+                `Índice geral` = round(indice, 1))
+    precisa(d, "Nenhum ano com hits suficientes neste período")
+    tabela_dt(d)
   })  
   
   # TEMAS
@@ -1182,5 +1206,15 @@ server <- function(input, output, session) {
             type = "scatter", mode = "lines+markers", text = ~dica, hoverinfo = "text",
             line = list(width = 3)) %>%
       estilo("Década", "Média de semanas no nº 1")
+  })
+  
+  #TABELA - todas as musicas do periodo com as semanas no nº 1
+  output$tab_tempo_musicas <- DT::renderDT({
+    d <- d_f() %>%
+      arrange(desc(weeks_at_number_one), ano) %>%
+      transmute(Música = song, Artista = artist, Ano = ano, Gênero = genero,
+                `Semanas no nº 1` = weeks_at_number_one)
+    precisa(d)
+    tabela_dt(d)
   })
 }
