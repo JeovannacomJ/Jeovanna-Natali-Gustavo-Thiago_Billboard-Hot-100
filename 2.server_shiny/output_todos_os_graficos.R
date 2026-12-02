@@ -2,15 +2,14 @@
 
 #chamando as abas que contem gráficos
 source("2.server_shiny/server.R", local = TRUE)
+#source("2.server_shiny/Aba_inicio.R", local = TRUE)
 
-
-## server com os outputs!
-
-server <- function(input, output,session) {
   
- # output$grafico_entradas_por_ano <- renderPlot({
-  #   grafico_entradas_por_ano 
-  # })
+
+ # ______________________________________________________________________
+# Server
+#______________________________________________________________________
+server <- function(input, output, session) {
   
   #ajusta os controles com base nos dados
   updateSliderInput(session, "anos", min = min(dados$ano), max = max(dados$ano),
@@ -18,6 +17,8 @@ server <- function(input, output,session) {
   updateSelectInput(session, "genero_escritores", choices = c("Todos", todos_generos))
   updateSelectInput(session, "inst_escolhidos", choices = instr_ok,
                     selected = head(instr_ok, 4))   #ja comeca com os 4 mais usados marcados
+  updateSelectInput(session, "tema_escolhidos", choices = temas_ok,
+                    selected = head(temas_ok, 4))   #ja comeca com os 4 temas mais comuns marcados
   
   #dados filtrados pelo periodo da barra lateral
   #reactive = refaz o calculo sozinho sempre que o slider de anos mexe
@@ -34,11 +35,189 @@ server <- function(input, output,session) {
   output$kpi_artistas <- renderText(n_distinct(dados$artist))
   output$kpi_anos     <- renderText(max(dados$ano) - min(dados$ano) + 1)
   
-  #O grafico da jeovana ficaria aqui
-  output$grafico_entradas_por_ano <- renderPlot({
-    par(bg = cor_fundo)
-    plot.new()
-    text(0.5, 0.5, "Placeholder: gráfico de entradas por ano", cex = 1.5, col = preto)
+  #grafico de linhas: nº de aparicoes semanais (musicas que chegaram ao nº 1) em cada ano
+  #cada linha do csv e uma musica no nº 1, entao contar as linhas de cada ano da o total de aparicoes
+  #(nao responde ao filtro de periodo, como as caixinhas do Inicio)
+  entradas_por_ano <- dados %>%
+    count(ano, name = "total_aparicoes")
+  
+  output$grafico_entradas_por_ano <- renderPlotly({
+    total <- sum(entradas_por_ano$total_aparicoes)
+    d <- entradas_por_ano %>%
+      mutate(dica = paste0(ano, "<br>", total_aparicoes, " aparições semanais"))   #texto ao passar o mouse
+    plot_ly(d, x = ~ano, y = ~total_aparicoes, type = "scatter", mode = "lines+markers",
+            text = ~dica, hoverinfo = "text",
+            line = list(color = "#3c8dbc", width = 3),
+            marker = list(color = "#3c8dbc", size = 6)) %>%
+      estilo("Ano", "Aparições semanais de músicas") %>%
+      layout(xaxis = list(tickvals = seq(1958, 2024, by = 11)),   #marcacoes de 11 em 11 anos, como no grafico original
+             yaxis = list(range = c(0, 40), dtick = 5),
+             margin = list(b = 60),
+             annotations = list(list(   #legenda (caption) no canto inferior direito
+               text = paste0("Total acumulado no período: ",
+                             format(total, big.mark = ".", decimal.mark = ","), " aparições semanais"),
+               x = 1, y = -0.25, xref = "paper", yref = "paper", xanchor = "right",
+               showarrow = FALSE, font = list(size = 11, color = cinza))))
+  })
+  
+  
+  # CANTORES
+  #________________________________________________________
+  #uma linha por artista (principal), com os hits e as semanas no nº 1 dentro do periodo filtrado
+  art_res <- reactive({
+    d_f() %>%
+      group_by(artista = artista_principal) %>%
+      summarise(hits = n(),
+                semanas = sum(weeks_at_number_one),
+                media_sem = mean(weeks_at_number_one),
+                primeiro = min(ano), ultimo = max(ano), .groups = "drop") %>%
+      mutate(carreira = ultimo - primeiro,   #anos entre o primeiro e o ultimo nº 1
+             dica = paste0(artista, "<br>", hits, " hits no nº 1<br>", semanas, " semanas no topo<br>",
+                           primeiro, "–", ultimo))
+  })
+  
+  #artista com mais hits (empate: o que ficou mais semanas)
+  output$kpi_art_hits <- renderText({
+    d <- art_res() %>% arrange(desc(hits), desc(semanas))
+    if (nrow(d) == 0) "-" else paste0(d$artista[1], " (", d$hits[1], ")")
+  })
+  #artista com mais semanas somadas no nº 1
+  output$kpi_art_semanas <- renderText({
+    d <- art_res() %>% arrange(desc(semanas), desc(hits))
+    if (nrow(d) == 0) "-" else paste0(d$artista[1], " (", d$semanas[1], ")")
+  })
+  #% de artistas que chegaram ao nº 1 uma unica vez
+  output$kpi_art_unico <- renderText({
+    d <- art_res()
+    if (nrow(d) == 0) "-" else fmt(mean(d$hits == 1) * 100, "%")
+  })
+  #% dos hits do periodo que tem participacao (ft.)
+  output$kpi_art_ft <- renderText({
+    d <- d_f()
+    if (nrow(d) == 0) "-" else fmt(mean(d$tem_ft) * 100, "%")
+  })
+  
+  #ranking: artistas com mais hits no nº 1 (verde)
+  output$art_rank_hits <- renderPlotly({
+    d <- art_res() %>% arrange(desc(hits), desc(semanas)) %>% head(n_rank_art) %>% arrange(hits, semanas)
+    precisa(d)
+    ponto_ranking(d, "hits", "artista", "Nº de hits no nº 1", verde, d$dica)
+  })
+  
+  #ranking: artistas com mais semanas somadas no nº 1
+  output$art_rank_semanas <- renderPlotly({
+    d <- art_res() %>% arrange(desc(semanas), desc(hits)) %>% head(n_rank_art) %>% arrange(semanas, hits)
+    precisa(d)
+    ponto_ranking(d, "semanas", "artista", "Semanas somadas no nº 1", vermelho, d$dica)
+  })
+  
+  #ranking: maior intervalo entre o primeiro e o ultimo nº 1 (so artistas com 2+ hits)
+  output$art_rank_carreira <- renderPlotly({
+    d <- art_res() %>% filter(hits >= 2) %>%
+      arrange(desc(carreira), desc(hits)) %>% head(n_rank_art) %>% arrange(carreira, hits) %>%
+      mutate(dica = paste0(artista, "<br>", primeiro, " → ", ultimo, " (", carreira, " anos)<br>",
+                           hits, " hits no nº 1"))
+    precisa(d, "Nenhum artista com 2+ hits neste período")
+    ponto_ranking(d, "carreira", "artista", "Anos entre o 1º e o último nº 1", azul, d$dica)
+  })
+  
+  #bolhas: x = hits, y = semanas no topo, tamanho = media de semanas por hit (so artistas com 2+ hits) (azul)
+  output$art_dispersao <- renderPlotly({
+    d <- art_res() %>% filter(hits >= 2)
+    precisa(d, "Nenhum artista com 2+ hits neste período")
+    top <- d %>% arrange(desc(semanas), desc(hits)) %>% head(5)   #so os 5 maiores ganham nome no grafico
+    plot_ly(d, x = ~hits, y = ~semanas, size = ~media_sem, sizes = c(8, 30),
+            type = "scatter", mode = "markers", text = ~dica, hoverinfo = "text",
+            marker = list(color = azul, opacity = 0.55, line = list(color = "white", width = 1))) %>%
+      add_text(data = top, x = ~hits, y = ~semanas, text = ~artista, inherit = FALSE,
+               textposition = "top center", textfont = list(size = 10, color = vermelho),
+               hoverinfo = "skip", showlegend = FALSE) %>%
+      estilo("Nº de hits no nº 1", "Semanas somadas no nº 1") %>%
+      layout(showlegend = FALSE)
+  })
+  
+  #barras agrupadas: % de artistas x % dos hits em cada faixa de quantidade de hits
+  output$art_distribuicao <- renderPlotly({
+    precisa(art_res())
+    niveis <- c("1 hit", "2 hits", "3 hits", "4–5 hits", "6+ hits")
+    d <- art_res() %>%
+      mutate(faixa = cut(hits, c(0, 1, 2, 3, 5, Inf), labels = niveis)) %>%
+      group_by(faixa, .drop = FALSE) %>%   #.drop = FALSE mantem faixas vazias (barra com 0)
+      summarise(artistas = n(), qtd_hits = sum(hits), .groups = "drop") %>%
+      mutate(`% dos artistas` = artistas / sum(artistas) * 100,
+             `% dos hits`     = qtd_hits / sum(qtd_hits) * 100,
+             faixa = as.character(faixa)) %>%
+      pivot_longer(c(`% dos artistas`, `% dos hits`), names_to = "medida", values_to = "pct") %>%
+      mutate(dica = ifelse(medida == "% dos artistas",
+                           paste0(faixa, "<br>", artistas, " artistas (", round(pct), "% dos artistas)"),
+                           paste0(faixa, "<br>", qtd_hits, " hits (", round(pct), "% dos hits)")))
+    plot_ly(d, x = ~faixa, y = ~pct, color = ~medida,
+            colors = c("% dos artistas" = preto, "% dos hits" = vermelho),
+            type = "bar", text = ~dica, hoverinfo = "text", textposition = "none") %>%
+      estilo("Hits no nº 1 por artista", "% do total") %>%
+      layout(barmode = "group", xaxis = list(categoryorder = "array", categoryarray = niveis))
+  })
+  
+  #barras: artista(s) com mais hits em cada decada (o nome vai ao lado da barra) (laranja)
+  output$art_decada <- renderPlotly({
+    d <- d_f() %>%
+      count(decada, artista_principal, name = "n_hits") %>%
+      group_by(decada) %>%
+      filter(n_hits == max(n_hits)) %>%   #fica so com quem empatou no topo da decada
+      summarise(n_hits = max(n_hits), n_art = n(),
+                nomes = paste(sort(artista_principal), collapse = ", "), .groups = "drop") %>%
+      mutate(decada_txt = paste0(decada, "s"),
+             rotulo = ifelse(n_art > 2, paste0(n_art, " artistas empatados"), nomes),   #muitos nomes nao cabem ao lado da barra
+             dica = paste0(decada_txt, "<br>", nomes, "<br>", n_hits, " hits no nº 1"))
+    precisa(d)
+    plot_ly(d, x = ~n_hits, y = ~decada_txt, type = "bar", orientation = "h",
+            text = ~rotulo, textposition = "outside", cliponaxis = FALSE,
+            textfont = list(size = 11), hovertext = ~dica, hoverinfo = "text",
+            marker = list(color = laranja)) %>%
+      estilo("Nº de hits no nº 1 na década", "", yextra = ordem_y(rev(d$decada_txt))) %>%   #rev(): 1ª decada no topo
+      layout(xaxis = list(range = c(0, max(d$n_hits) * 2)))   #folga a direita para o nome caber
+  })
+  
+  #NOVO - linha: % dos hits de cada periodo de 5 anos que tem participacao (ft.)
+  output$ft_evolucao <- renderPlotly({
+    d <- d_f() %>%
+      group_by(periodo) %>%
+      summarise(pct = mean(tem_ft) * 100, n_ft = sum(tem_ft), n = n(), .groups = "drop") %>%
+      mutate(dica = paste0(periodo, "–", periodo + 4, "<br>", round(pct), "% dos hits com ft.<br>",
+                           n_ft, " de ", n, " hits"))
+    precisa(d)
+    plot_ly(d, x = ~periodo, y = ~pct, type = "scatter", mode = "lines+markers",
+            text = ~dica, hoverinfo = "text",
+            line = list(color = vermelho, width = 3), marker = list(color = vermelho, size = 9)) %>%
+      estilo("Período (5 anos)", "% dos hits com ft.")
+  })
+  
+  #NOVO - ranking: convidados (texto depois do "ft.") que mais apareceram, so com 2+ participacoes
+  output$ft_convidados <- renderPlotly({
+    d <- d_f() %>%
+      filter(tem_ft) %>%
+      group_by(convidado) %>%
+      summarise(n = n(),
+                com = paste(unique(artista_principal), collapse = ", "), .groups = "drop") %>%
+      filter(n >= 2) %>%
+      arrange(desc(n)) %>% head(n_rank_art) %>% arrange(n) %>%
+      mutate(dica = paste0(convidado, "<br>", n, " participações<br>Com: ", com))
+    precisa(d, "Nenhum convidado com 2+ participações neste período")
+    ponto_ranking(d, "n", "convidado", "Nº de hits no nº 1 como convidado", azul, d$dica)
+  })
+  
+  #NOVO - ranking: artistas principais com mais hits que tem ft.
+  output$ft_artistas <- renderPlotly({
+    d <- d_f() %>%
+      filter(tem_ft) %>%
+      group_by(artista_principal) %>%
+      summarise(n_ft = n(),
+                com = paste(unique(convidado), collapse = ", "), .groups = "drop") %>%
+      filter(n_ft >= 2) %>%
+      arrange(desc(n_ft)) %>% head(n_rank_art) %>% arrange(n_ft) %>%
+      mutate(dica = paste0(artista_principal, "<br>", n_ft, " hits com ft.<br>Convidados: ", com))
+    precisa(d, "Nenhum artista com 2+ hits com ft. neste período")
+    ponto_ranking(d, "n_ft", "artista_principal", "Nº de hits com ft. no nº 1", amarelo, d$dica)
   })
   
   
@@ -154,6 +333,108 @@ server <- function(input, output,session) {
       estilo("% dos hits", "", yextra = ordem_y(ordem$genero))
   })
   
+  # ESTREIAS
+  #_____________________________________
+  #estreias que caem dentro do periodo escolhido na barra lateral
+  estreias_periodo <- reactive({
+    req(input$anos)
+    base_estreias %>% filter(ano >= input$anos[1], ano <= input$anos[2])
+  })
+  
+  #hits do periodo escolhido (sem os anos iniciais, em que todo nome parece novo)
+  hits_estr_periodo <- reactive({
+    req(input$anos)
+    hits_estreia %>% filter(ano >= input$anos[1], ano <= input$anos[2], ano >= ano_base_renovacao)
+  })
+  
+  output$kpi_estr_musicas      <- renderText(sum(estreias_periodo()$categoria == "musicas"))
+  output$kpi_estr_cantores     <- renderText(sum(estreias_periodo()$categoria == "cantores"))
+  output$kpi_estr_compositores <- renderText(sum(estreias_periodo()$categoria == "compositores"))
+  output$kpi_estr_pct_novos    <- renderText(fmt(mean(hits_estr_periodo()$novo_cantor) * 100, "%"))
+  
+  #barras agrupadas: nº de estreias por decada (musicas, cantores e compositores)
+  output$grafico_estreias_decada <- renderPlotly({
+    req(input$filtro_estreias_decada)
+    decadas <- seq(floor(input$anos[1] / 10) * 10, floor(input$anos[2] / 10) * 10, by = 10)
+    d <- estreias_periodo() %>%
+      count(decada, categoria, name = "total") %>%
+      complete(decada = decadas, categoria = names(rotulo_estreia), fill = list(total = 0)) %>%   #decada sem estreia = barra com 0
+      filter(categoria %in% input$filtro_estreias_decada) %>%
+      mutate(nome = unname(rotulo_estreia[categoria]),
+             decada_txt = paste0(decada, "s"),
+             dica = paste0(decada_txt, "<br>", nome, ": ", total, " estreias"))
+    precisa(d)
+    plot_ly(d, x = ~decada_txt, y = ~total, color = ~nome, colors = cor_estreia,
+            type = "bar", text = ~dica, hoverinfo = "text", textposition = "none") %>%
+      estilo("Década", "Quantidade de estreias") %>%
+      layout(barmode = "group",
+             xaxis = list(categoryorder = "array", categoryarray = unique(d$decada_txt)))
+  })
+  
+  #linhas: % dos hits de cada periodo de 5 anos com cantor novo e com compositor novo
+  output$estr_renovacao <- renderPlotly({
+    d <- hits_estr_periodo() %>%
+      group_by(periodo) %>%
+      summarise(`Cantores novos` = mean(novo_cantor) * 100,
+                `Compositores novos` = mean(novo_compositor) * 100,
+                n = n(), .groups = "drop") %>%
+      pivot_longer(c(`Cantores novos`, `Compositores novos`), names_to = "tipo", values_to = "pct") %>%
+      mutate(dica = paste0(periodo, "–", periodo + 4, "<br>", tipo, ": ", round(pct), "% dos hits<br>", n, " hits"))
+    precisa(d, "Sem dados para este período")
+    plot_ly(d, x = ~periodo, y = ~pct, color = ~tipo,
+            colors = c("Cantores novos" = verde, "Compositores novos" = vermelho),
+            type = "scatter", mode = "lines+markers", text = ~dica, hoverinfo = "text",
+            line = list(width = 3)) %>%
+      estilo("Período (5 anos)", "% dos hits") %>%
+      layout(yaxis = list(range = c(0, 100)))
+  })
+  
+  #barras empilhadas: % dos hits de cada decada feitos por cantor estreante x cantor veterano
+  output$estr_veteranos <- renderPlotly({
+    d <- hits_estr_periodo() %>%
+      mutate(tipo = ifelse(novo_cantor, "Cantor estreante", "Cantor veterano")) %>%
+      count(decada, tipo) %>%
+      group_by(decada) %>%
+      mutate(pct = n / sum(n) * 100,   #% dentro de cada decada (cada barra soma 100)
+             decada_txt = paste0(decada, "s"),
+             dica = paste0(decada_txt, "<br>", tipo, ": ", round(pct), "% (", n, " hits)")) %>%
+      ungroup()
+    precisa(d, "Sem dados para este período")
+    plot_ly(d, x = ~decada_txt, y = ~pct, color = ~tipo,
+            colors = c("Cantor estreante" = verde, "Cantor veterano" = "#D9D9D9"),
+            type = "bar", text = ~dica, hoverinfo = "text", textposition = "none") %>%
+      estilo("Década", "% dos hits") %>%
+      layout(barmode = "stack", legend = list(title = list(text = "Quem canta")))
+  })
+  
+  #ranking: anos em que mais cantores chegaram ao nº 1 pela primeira vez
+  output$estr_top_anos <- renderPlotly({
+    d <- estreias_periodo() %>%
+      filter(categoria == "cantores", ano >= ano_base_renovacao) %>%
+      count(ano, name = "n") %>%
+      arrange(desc(n), ano) %>% head(10) %>% arrange(n, desc(ano)) %>%
+      mutate(rotulo = as.character(ano),
+             dica = paste0(ano, "<br>", n, " cantores estrearam no nº 1"))
+    precisa(d, "Sem dados para este período")
+    ponto_ranking(d, "n", "rotulo", "Cantores estreando no nº 1", verde, d$dica)
+  })
+  
+  #linhas: nº acumulado de cantores e compositores diferentes que ja chegaram ao nº 1
+  output$estr_acumulado <- renderPlotly({
+    req(input$anos)
+    d <- acum_estreias %>%
+      filter(ano >= input$anos[1], ano <= input$anos[2]) %>%
+      mutate(nome = unname(rotulo_estreia[categoria]),
+             dica = paste0(ano, "<br>", nome, ": ", acumulado, " nomes diferentes até aqui<br>",
+                           n, " novos em ", ano))
+    precisa(d, "Sem dados para este período")
+    plot_ly(d, x = ~ano, y = ~acumulado, color = ~nome, colors = cor_estreia,
+            type = "scatter", mode = "lines", text = ~dica, hoverinfo = "text",
+            line = list(width = 3)) %>%
+      estilo("Ano", "Nomes diferentes (acumulado)")
+  })
+  
+  
   # LABELS
   #________________________________________________________________
   #so as linhas que tem label e parent label preenchidos
@@ -245,21 +526,25 @@ server <- function(input, output,session) {
       estilo("Década", input$lab_metrica)
   })
   
-  #linhas: quantas labels e parent labels diferentes tiveram hits em cada decada
+  #linhas: labels e parent labels dos grandes grupos x artistas independentes, por decada
+  #independente = hit de parent label que nao esta na lista grupos_grandes (ver o comeco do codigo)
+  #as 3 linhas contam nomes diferentes, por isso da para comparar na mesma escala
   output$lab_qtd_decada <- renderPlotly({
     d <- d_lab() %>%
+      mutate(indep = !parent_label %in% grupos_grandes) %>%   #TRUE = hit fora dos grandes grupos
       group_by(decada) %>%
-      summarise(Labels = n_distinct(label),
-                `Parent labels` = n_distinct(parent_label), .groups = "drop") %>%
+      summarise(Labels = n_distinct(label[!indep]),   #[!indep] conta so os hits dos grandes grupos
+                `Parent labels` = n_distinct(parent_label[!indep]),
+                `Artistas independentes` = n_distinct(artist[indep]), .groups = "drop") %>%
       pivot_longer(-decada, names_to = "tipo", values_to = "n") %>%
       mutate(decada_txt = paste0(decada, "s"),
              dica = paste0(decada_txt, "<br>", n, " ", tipo))
     precisa(d)
     plot_ly(d, x = ~decada_txt, y = ~n, color = ~tipo,
-            colors = c("Labels" = preto, "Parent labels" = vermelho),
+            colors = c("Labels" = preto, "Parent labels" = vermelho, "Artistas independentes" = azul),
             type = "scatter", mode = "lines+markers", text = ~dica, hoverinfo = "text",
             line = list(width = 3)) %>%
-      estilo("Década", "Nº de labels diferentes com hits")
+      estilo("Década", "Nº de nomes diferentes com hits")
   })
   
   
@@ -356,7 +641,546 @@ server <- function(input, output,session) {
     precisa(d)
     mapa_calor(d, xs = generos_populares, ys = rev(instr_ok), cor_final = vermelho)
   })
- 
   
   
+  # DIVERSIDADE
+  #_____________________________________
+  # Uma linha por ano com 4 medidas de diversidade (so anos com hits suficientes):
+  div_ano <- reactive({
+    d <- d_f()
+    anos <- sort(unique(d$ano))
+    res <- lapply(anos, function(a) {
+      x <- d[d$ano == a, ]   #so as musicas daquele ano
+      data.frame(ano = a, hits = nrow(x),
+                 genero = simpson(x$genero[x$genero != "Desconhecido"]),
+                 tema = simpson(x$tema_principal),
+                 som = dispersao(x[, paste0("z_", car_som)], sd),   #desvio-padrao medio das caracteristicas sonoras
+                 instrumentos = dispersao(x[, instr_ok], var))      #variancia media do uso dos instrumentos (0 ou 1)
+    })
+    d <- bind_rows(res) %>% filter(hits >= min_hits_ano)
+    d$genero_i       <- rescala(d$genero)
+    d$tema_i         <- rescala(d$tema)
+    d$som_i          <- rescala(d$som)
+    d$instrumentos_i <- rescala(d$instrumentos)
+    d$indice <- rowMeans(d[, c("genero_i", "tema_i", "som_i", "instrumentos_i")], na.rm = TRUE)
+    d
+  })
+  
+  #ano mais diverso = maior indice geral
+  output$kpi_div_diverso <- renderText({
+    d <- div_ano() %>% arrange(desc(indice))
+    if (nrow(d) == 0) "-" else d$ano[1]
+  })
+  #ano mais homogeneo = menor indice geral
+  output$kpi_div_homog <- renderText({
+    d <- div_ano() %>% arrange(indice)
+    if (nrow(d) == 0) "-" else d$ano[1]
+  })
+  #genero com mais hits no ano mais homogeneo
+  output$kpi_div_dom <- renderText({
+    d <- div_ano() %>% arrange(indice)
+    if (nrow(d) == 0) return("-")
+    g <- d_f() %>% filter(ano == d$ano[1], genero != "Desconhecido") %>% count(genero) %>% arrange(desc(n))
+    if (nrow(g) == 0) "-" else g$genero[1]
+  })
+  
+  #linha: indice geral de diversidade de cada ano
+  output$div_indice <- renderPlotly({
+    d <- div_ano() %>%
+      mutate(dica = paste0(ano, "<br>Índice: ", round(indice), "/100<br>", hits, " hits"))
+    precisa(d, "Nenhum ano com hits suficientes neste período")
+    plot_ly(d, x = ~ano, y = ~indice, type = "scatter", mode = "lines+markers",
+            text = ~dica, hoverinfo = "text",
+            line = list(color = preto, width = 3), marker = list(color = preto, size = 8)) %>%
+      estilo("Ano", "Índice de diversidade (0 a 100)")
+  })
+  
+  #linhas: as 4 dimensoes separadas (0 = menos diverso, 100 = mais diverso dentro de cada dimensao)
+  output$div_dimensoes <- renderPlotly({
+    d <- div_ano() %>%
+      select(ano, hits, all_of(names(rotulo_dim))) %>%
+      pivot_longer(-c(ano, hits), names_to = "dimensao", values_to = "valor") %>%   #1 linha por ano e dimensao
+      mutate(dimensao = unname(rotulo_dim[dimensao]),
+             dica = paste0(ano, "<br>", dimensao, ": ", round(valor), "/100<br>", hits, " hits"))
+    precisa(d, "Nenhum ano com hits suficientes neste período")
+    plot_ly(d, x = ~ano, y = ~valor, color = ~dimensao, colors = cor_dim,
+            type = "scatter", mode = "lines+markers", text = ~dica, hoverinfo = "text",
+            line = list(width = 3)) %>%
+      estilo("Ano", "Diversidade na dimensão (0 a 100)")
+  })
+  
+  #barras: os 5 anos mais diversos (azul) e os 5 mais homogeneos (vermelho), na mesma escala do indice geral
+  output$div_extremos <- renderPlotly({
+    dv <- div_ano() %>% arrange(desc(indice)) %>% head(5) %>% mutate(grupo = "Mais diversos")
+    ho <- div_ano() %>% filter(!ano %in% dv$ano) %>%   #evita repetir um ano quando o periodo e curto
+      arrange(indice) %>% head(5) %>% mutate(grupo = "Mais homogêneos")
+    d <- bind_rows(dv, ho) %>%
+      mutate(rotulo = as.character(ano),
+             dica = paste0(ano, "<br>Índice: ", round(indice), "/100<br>", hits, " hits"))
+    precisa(d, "Nenhum ano com hits suficientes neste período")
+    plot_ly(d, x = ~indice, y = ~rotulo, color = ~grupo,
+            colors = c("Mais diversos" = azul, "Mais homogêneos" = vermelho),
+            type = "bar", orientation = "h",
+            text = ~round(indice), textposition = "outside",   #numero no fim da barra
+            hovertext = ~dica, hoverinfo = "text") %>%
+      estilo("Índice de diversidade (0 a 100)", "", yextra = ordem_y(rev(d$rotulo))) %>%   #rev(): o 1º da lista fica no topo
+      layout(xaxis = list(range = c(0, 110)))
+  })
+  
+  #barras: % dos hits de cada ano que pertencem ao genero dominante (cor = qual genero domina)
+  output$div_dominante <- renderPlotly({
+    d <- d_f() %>%
+      filter(genero != "Desconhecido", ano %in% div_ano()$ano) %>%
+      count(ano, genero, name = "qtd") %>%
+      group_by(ano) %>%
+      mutate(total = sum(qtd), pct = qtd / total * 100) %>%
+      slice_max(qtd, n = 1, with_ties = FALSE) %>%   #fica so com o genero que tem mais hits no ano
+      ungroup() %>%
+      mutate(dica = paste0(ano, "<br>", genero, ": ", round(pct), "% (", qtd, " de ", total, " hits)"))
+    precisa(d, "Nenhum ano com hits suficientes neste período")
+    plot_ly(d, x = ~ano, y = ~pct, color = ~genero, colors = cor_genero,
+            type = "bar", text = ~dica, hoverinfo = "text", textposition = "none") %>%
+      estilo("Ano", "% de hits do gênero dominante") %>%
+      layout(legend = list(title = list(text = "Gênero dominante")))
+  })
+  
+  #barras empilhadas: % de hits de cada genero em cada decada (cada barra soma 100)
+  output$div_composicao <- renderPlotly({
+    d <- d_f() %>%
+      filter(genero %in% generos_principais) %>%
+      count(decada, genero, name = "qtd") %>%
+      group_by(decada) %>%
+      mutate(pct = qtd / sum(qtd) * 100,   #% dentro de cada decada
+             decada_txt = paste0(decada, "s"),
+             dica = paste0(decada_txt, "<br>", genero, ": ", round(pct), "% (", qtd, " hits)")) %>%
+      ungroup()
+    precisa(d)
+    plot_ly(d, x = ~decada_txt, y = ~pct, color = ~genero, colors = cor_genero,
+            type = "bar", text = ~dica, hoverinfo = "text", textposition = "none",
+            marker = list(line = list(color = "white", width = 1))) %>%   #linha branca separa os generos
+      estilo("Década", "% dos hits") %>%
+      layout(barmode = "stack", legend = list(title = list(text = "Gênero")))
+  })  
+  
+  # TEMAS
+  #_____________________________________
+  #so as musicas com tema definido (dentro do periodo escolhido)
+  d_tema <- reactive(d_f() %>% filter(!is.na(topico)))
+  
+  # Tabela longa: uma linha por musica x tema (junta com a tabela temas_musica pelo id)
+  tema_long <- reactive({
+    d_tema() %>%
+      select(id, decada, genero) %>%
+      inner_join(temas_musica, by = "id")
+  })
+  
+  # % dos hits de cada decada que abordam cada tema
+  tema_decada <- reactive({
+    total <- d_tema() %>% count(decada, name = "total")   #total de hits de cada decada (para calcular a %)
+    tema_long() %>%
+      filter(tema %in% temas_ok) %>%
+      count(decada, tema) %>%
+      complete(decada = total$decada, tema = temas_ok, fill = list(n = 0)) %>%   #se o tema nao apareceu na decada, coloca 0
+      left_join(total, by = "decada") %>%
+      mutate(pct = n / total * 100)
+  })
+  
+  # Variacao de cada tema entre a primeira e a ultima decada do periodo (em pontos percentuais)
+  tema_variacao <- reactive({
+    d <- tema_decada()
+    decs <- sort(unique(d$decada))
+    if (length(decs) < 2) return(data.frame())   #precisa de pelo menos 2 decadas para comparar
+    ini <- d %>% filter(decada == min(decs)) %>% select(tema, ini = pct)
+    fim <- d %>% filter(decada == max(decs)) %>% select(tema, fim = pct)
+    inner_join(ini, fim, by = "tema") %>%
+      mutate(variacao = fim - ini, dec_ini = min(decs), dec_fim = max(decs))
+  })
+  
+  #tema mais comum = o que aparece em mais hits
+  output$kpi_tema_top <- renderText({
+    d <- tema_long() %>% count(tema) %>% arrange(desc(n))
+    if (nrow(d) == 0) "-" else d$tema[1]
+  })
+  #quantos temas diferentes aparecem pelo menos uma vez no periodo
+  output$kpi_tema_n <- renderText(n_distinct(tema_long()$tema))
+  #tema que mais cresceu entre a primeira e a ultima decada
+  output$kpi_tema_alta <- renderText({
+    d <- tema_variacao()
+    if (nrow(d) == 0) "-" else d$tema[which.max(d$variacao)]
+  })
+  
+  #mapa de calor: tema x decada (quanto mais escuro, mais hits abordam o tema)
+  output$tema_heatmap <- renderPlotly({
+    d <- tema_decada() %>% mutate(x = paste0(decada, "s"), y = tema)
+    precisa(d)
+    mapa_calor(d, xs = sort(unique(d$x)), ys = rev(temas_ok), cor_final = preto)   #rev() para o mais comum ficar no topo
+  })
+  
+  #linhas dos temas escolhidos na caixa (ate 4)
+  output$tema_linhas <- renderPlotly({
+    d <- tema_decada() %>%
+      filter(tema %in% input$tema_escolhidos) %>%
+      mutate(x = paste0(decada, "s"),
+             dica = paste0(tema, " (", x, ")<br>", round(pct, 1), "% dos hits"))
+    precisa(d, "Escolha ao menos um tema")
+    plot_ly(d, x = ~x, y = ~pct, color = ~tema, colors = pal_cat,
+            type = "scatter", mode = "lines+markers", text = ~dica, hoverinfo = "text",
+            line = list(width = 3)) %>%
+      estilo("Década", "% dos hits")
+  })
+  
+  #grafico slope: cada tema e uma linha da primeira decada do periodo (esquerda) para a ultima (direita)
+  #os nomes ficam fora do grafico (nas margens), ligados ao ponto por uma linha fina, e espalhar() afasta os que ficariam colados
+  output$tema_slope <- renderPlotly({
+    v <- tema_variacao()
+    precisa(v, "Escolha um período com 2 ou mais décadas")
+    n <- 4   #quantidade fixa de temas em alta e em queda
+    alta  <- v %>% filter(variacao > 0) %>% arrange(desc(variacao)) %>% head(n) %>% mutate(grupo = "Em alta")
+    queda <- v %>% filter(variacao < 0) %>% arrange(variacao) %>% head(n) %>% mutate(grupo = "Em queda")
+    d <- bind_rows(alta, queda)
+    precisa(d, "Nenhum tema mudou de espaço neste período")
+    
+    #folga = distancia minima (em % dos hits) entre dois nomes, proporcional a altura do grafico
+    folga <- max(diff(range(c(d$ini, d$fim))), 1) * 0.07
+    d <- d %>%
+      mutate(y_esq = espalhar(ini, folga),   #posicao do nome na esquerda (ja sem sobreposicao)
+             y_dir = espalhar(fim, folga),   #posicao do nome na direita
+             cor   = ifelse(grupo == "Em alta", verde, vermelho),
+             nome  = ifelse(nchar(tema) > 16, paste0(substr(tema, 1, 15), "…"), tema),
+             x0 = 0, x1 = 1, x_esq = -0.08, x_dir = 1.08,   #x dos pontos e do fim das linhas que ligam aos nomes
+             dica = paste0(tema, " (", grupo, ")<br>", dec_ini, "s: ", round(ini, 1), "% dos hits<br>",
+                           dec_fim, "s: ", round(fim, 1), "% dos hits<br>Variação: ",
+                           sprintf("%+.1f", variacao), " p.p."))
+    
+    p <- plot_ly()
+    #linhas finas cinza ligando cada ponto ao seu nome
+    p <- p %>%
+      add_segments(data = d, x = ~x0, xend = ~x_esq, y = ~ini, yend = ~y_esq,
+                   line = list(color = "#B8B8B8", width = 1), hoverinfo = "skip", showlegend = FALSE) %>%
+      add_segments(data = d, x = ~x1, xend = ~x_dir, y = ~fim, yend = ~y_dir,
+                   line = list(color = "#B8B8B8", width = 1), hoverinfo = "skip", showlegend = FALSE)
+    #as linhas do slope e os pontos, uma cor por grupo
+    for (g in unique(d$grupo)) {
+      dg <- d[d$grupo == g, ]
+      p <- p %>%
+        add_segments(data = dg, x = ~x0, xend = ~x1, y = ~ini, yend = ~fim,
+                     line = list(color = dg$cor[1], width = 3), hoverinfo = "skip", showlegend = FALSE) %>%
+        add_markers(data = dg, x = ~x0, y = ~ini, text = ~dica, hoverinfo = "text", showlegend = FALSE,
+                    marker = list(color = dg$cor[1], size = 11, line = list(color = "white", width = 1.5))) %>%
+        add_markers(data = dg, x = ~x1, y = ~fim, text = ~dica, hoverinfo = "text", showlegend = FALSE,
+                    marker = list(color = dg$cor[1], size = 11, line = list(color = "white", width = 1.5)))
+    }
+    
+    #nomes + valores: ficam nas margens (fora da area dos pontos), por isso nunca cobrem um ponto
+    fonte <- list(size = 10, color = cor_texto)   #fonte pequena: o grafico e estreito
+    nomes_esq <- lapply(seq_len(nrow(d)), function(i)
+      list(x = d$x_esq[i], y = d$y_esq[i], xref = "x", yref = "y", showarrow = FALSE,
+           text = paste0("<b>", d$nome[i], "</b>"),   #so o nome; os valores aparecem ao passar o mouse
+           xanchor = "right", yanchor = "middle", xshift = -4, align = "right", font = fonte))
+    nomes_dir <- lapply(seq_len(nrow(d)), function(i)
+      list(x = d$x_dir[i], y = d$y_dir[i], xref = "x", yref = "y", showarrow = FALSE,
+           text = paste0("<b>", d$nome[i], "</b>"),
+           xanchor = "left", yanchor = "middle", xshift = 4, align = "left", font = fonte))
+    
+    ylim <- range(c(d$y_esq, d$y_dir, d$ini, d$fim)) + c(-folga, folga)   #o eixo y cobre tambem os nomes que foram empurrados
+    p %>%
+      estilo(zoom = FALSE) %>%   #sem zoom: os nomes ficam nas margens e se perderiam
+      layout(showlegend = FALSE,
+             margin = list(l = 95, r = 95, t = 40, b = 10),   #margens = espaco para os nomes
+             xaxis = list(range = c(-0.12, 1.12), tickvals = c(0, 1),
+                          ticktext = paste0("<b>", c(d$dec_ini[1], d$dec_fim[1]), "s</b>"),
+                          side = "top", showgrid = FALSE, tickfont = list(size = 12), fixedrange = TRUE),
+             yaxis = list(visible = FALSE, showgrid = FALSE, range = ylim, fixedrange = TRUE),
+             annotations = c(nomes_esq, nomes_dir))
+  })
+  
+  # % dos hits de cada genero (so os 6 mais populares) que abordam cada tema
+  tema_genero_d <- reactive({
+    total <- d_tema() %>% filter(genero %in% generos_populares) %>% count(genero, name = "total")
+    tema_long() %>%
+      filter(genero %in% generos_populares, tema %in% temas_ok) %>%
+      count(genero, tema) %>%
+      complete(genero = total$genero, tema = temas_ok, fill = list(n = 0)) %>%
+      left_join(total, by = "genero") %>%
+      mutate(pct = n / total * 100)
+  })
+  
+  #mapa de calor, tema x genero (so os 6 generos mais populares)
+  output$tema_genero <- renderPlotly({
+    d <- tema_genero_d() %>% mutate(x = genero, y = tema)   #mapa_calor espera as colunas com nome x e y
+    precisa(d)
+    mapa_calor(d, xs = generos_populares[generos_populares %in% d$x], ys = rev(temas_ok), cor_final = vermelho)
+  })
+  
+  #ranking dos temas que aparecem em mais generos 
+  output$tema_universais <- renderPlotly({
+    d <- tema_genero_d() %>%
+      group_by(tema) %>%
+      summarise(n_generos = sum(pct >= 10),
+                lista = paste(genero[pct >= 10], collapse = ", "),
+                media = mean(pct), .groups = "drop") %>%
+      arrange(desc(n_generos), desc(media)) %>% head(8) %>% arrange(n_generos, media) %>%
+      mutate(dica = paste0(tema, "<br>", n_generos, " gêneros (10%+ dos hits)<br>",
+                           ifelse(lista == "", "nenhum", lista)))
+    precisa(d)
+    ponto_ranking(d, "n_generos", "tema", "Nº de gêneros em que o tema aparece em 10%+ dos hits", azul, d$dica)
+  })
+  
+  #o tema mais comum de cada genero (o nome do tema vai no rotulo do eixo)
+  output$tema_top_genero <- renderPlotly({
+    d <- tema_genero_d() %>%
+      group_by(genero) %>%
+      slice_max(pct, n = 1, with_ties = FALSE) %>%   #fica so com o tema mais frequente do genero
+      ungroup() %>%
+      arrange(pct) %>%
+      mutate(rotulo = paste0(genero, ": ", tema),
+             dica = paste0(genero, "<br>", tema, ": ", round(pct), "% dos hits (", n, " de ", total, ")"))
+    precisa(d)
+    ponto_ranking(d, "pct", "rotulo", "% dos hits do gênero", preto, d$dica)
+  })
+  
+  
+  # PALAVRAS
+  #_____________________________________
+  updateSelectInput(session, "genero_nuvem", choices = c("Todos", generos_principais))
+  
+  #musicas com letra dentro do periodo escolhido
+  d_letra <- reactive(d_f() %>% filter(!is.na(lyrics)))
+  
+  #palavra digitada (sem espacos sobrando) e a regex que a procura na letra
+  #\\b = limite de palavra, entao "love" nao pega "glove"; str_escape evita que simbolos digitados virem regex
+  termo <- reactive({
+    p <- str_squish(input$palavra)
+    if (length(p) == 0) "" else p
+  })
+  regex_termo <- function(p) regex(paste0("\\b", str_escape(p), "\\b"), ignore_case = TRUE)
+  exige_termo <- function() validate(need(nchar(termo()) > 0, "Digite uma palavra para buscar"))
+  
+  #musicas cuja letra contem a palavra digitada
+  musicas_palavra <- reactive({
+    d <- d_letra()
+    if (nchar(termo()) == 0) return(d[0, ])   #caixa vazia: nenhuma musica
+    d %>% filter(str_detect(lyrics, regex_termo(termo())))
+  })
+  
+  #palavras (sem stop words) das musicas do periodo, com decada e genero de cada musica
+  tokens_f <- reactive({
+    palavras_musica %>% inner_join(d_letra() %>% select(id, decada, genero), by = "id")
+  })
+  
+  #as 15 palavras que aparecem em mais musicas do periodo
+  top15 <- reactive(tokens_f() %>% count(palavra, sort = TRUE) %>% head(15))
+  
+  #caixinhas
+  output$kpi_pal_total <- renderText({
+    if (nchar(termo()) == 0) "-" else nrow(musicas_palavra())
+  })
+  output$kpi_pal_pct <- renderText({
+    total <- nrow(d_letra())
+    if (nchar(termo()) == 0 || total == 0) "-" else fmt(nrow(musicas_palavra()) / total * 100, "%")
+  })
+  output$kpi_pal_top <- renderText({
+    d <- top15()
+    if (nrow(d) == 0) "-" else d$palavra[1]
+  })
+  
+  #barras: nº de musicas com a palavra em cada ano do periodo
+  output$contagem_palavras <- renderPlotly({
+    exige_termo()
+    d <- tibble(ano = seq(input$anos[1], input$anos[2])) %>%   #todos os anos do periodo (os sem ocorrencia ficam com 0)
+      left_join(count(musicas_palavra(), ano), by = "ano") %>%
+      mutate(n = replace_na(n, 0),
+             dica = paste0(ano, "<br>", n, " música(s) com \"", termo(), "\""))
+    plot_ly(d, x = ~ano, y = ~n, type = "bar", text = ~dica, hoverinfo = "text",
+            textposition = "none", marker = list(color = "#8E24AA")) %>%
+      estilo("Ano", "Nº de músicas") %>%
+      layout(yaxis = list(tickformat = "d", rangemode = "tozero"))   #so numeros inteiros no eixo y
+  })
+  
+  #linha: % dos hits de cada decada que tem a palavra
+  output$pal_decada <- renderPlotly({
+    exige_termo()
+    total <- d_letra() %>% count(decada, name = "total")
+    d <- musicas_palavra() %>% count(decada, name = "n") %>%
+      right_join(total, by = "decada") %>%
+      arrange(decada) %>%
+      mutate(n = replace_na(n, 0), pct = n / total * 100,
+             decada_txt = paste0(decada, "s"),
+             dica = paste0(decada_txt, "<br>", round(pct, 1), "% dos hits com \"", termo(),
+                           "\"<br>", n, " de ", total, " músicas"))
+    precisa(d)
+    plot_ly(d, x = ~decada_txt, y = ~pct, type = "scatter", mode = "lines+markers",
+            text = ~dica, hoverinfo = "text",
+            line = list(color = "#8E24AA", width = 3), marker = list(color = "#8E24AA", size = 9)) %>%
+      estilo("Década", "% dos hits")
+  })
+  
+  #ranking: musicas que mais repetem a palavra dentro da letra
+  output$pal_repetem <- renderPlotly({
+    exige_termo()
+    d <- musicas_palavra() %>%
+      mutate(vezes = str_count(lyrics, regex_termo(termo()))) %>%
+      arrange(desc(vezes), ano) %>% head(10) %>% arrange(vezes) %>%
+      mutate(rotulo = paste0(substr(song, 1, 28), " (", ano, ")"),
+             dica = paste0(song, " - ", artist, " (", ano, ")<br>", vezes, " vezes na letra"))
+    precisa(d, "Nenhuma música com essa palavra neste período")
+    ponto_ranking(d, "vezes", "rotulo", "Vezes que a palavra aparece na letra", laranja, d$dica)
+  })
+  
+  #linhas: ate 4 palavras comparadas, % dos hits de cada decada que usam cada uma
+  output$pal_comparar <- renderPlotly({
+    termos <- unique(str_squish(input$palavras_comp))
+    termos <- termos[nchar(termos) > 0]
+    validate(need(length(termos) > 0, "Escolha ao menos uma palavra"))
+    d_l <- d_letra()
+    precisa(d_l)
+    d <- bind_rows(lapply(termos, function(t) {
+      d_l %>%
+        group_by(decada) %>%
+        summarise(palavra = t, n = sum(str_detect(lyrics, regex_termo(t))),
+                  total = length(lyrics), .groups = "drop")
+    })) %>%
+      mutate(pct = n / total * 100, decada_txt = paste0(decada, "s"),
+             dica = paste0(palavra, " (", decada_txt, ")<br>", round(pct, 1), "% dos hits (", n, " de ", total, ")"))
+    plot_ly(d, x = ~decada_txt, y = ~pct, color = ~palavra, colors = pal_cat,
+            type = "scatter", mode = "lines+markers", text = ~dica, hoverinfo = "text",
+            line = list(width = 3)) %>%
+      estilo("Década", "% dos hits")
+  })
+  
+  #ranking: palavras que aparecem em mais musicas
+  output$pal_top <- renderPlotly({
+    d <- top15() %>%
+      mutate(pct = n / nrow(d_letra()) * 100) %>%
+      arrange(n) %>%
+      mutate(dica = paste0(palavra, "<br>", n, " músicas (", round(pct), "% dos hits)"))
+    precisa(d)
+    ponto_ranking(d, "n", "palavra", "Nº de músicas com a palavra", azul, d$dica)
+  })
+  
+  #nuvem de palavras: as 80 palavras que aparecem em mais musicas (do genero escolhido)
+  output$nuvem_palavras <- renderPlot({
+    d <- tokens_f()
+    if (!is.null(input$genero_nuvem) && input$genero_nuvem != "Todos") d <- d %>% filter(genero == input$genero_nuvem)
+    freq <- d %>% count(palavra, sort = TRUE) %>% head(80)
+    validate(need(nrow(freq) > 0, "Sem dados para este filtro"))
+    set.seed(42)   #mesma posicao das palavras a cada atualizacao
+    par(mar = c(0, 0, 0, 0))
+    suppressWarnings(
+      wordcloud(freq$palavra, freq$n, scale = c(5, 0.8), max.words = 80, random.order = FALSE,
+                rot.per = 0.15, colors = c(preto, vermelho, azul, laranja, verde))
+    )
+  }, bg = "transparent")
+  
+  # TEMPO NO TOPO
+  #_____________________________________
+  #o csv so tem musicas que chegaram ao nº 1, entao o tempo medido e a coluna weeks_at_number_one
+  #(semanas que a musica ficou no topo). "cair rapido" aqui = ficar so 1 semana no nº 1
+  
+  #cores das faixas de duracao (a faixa mais longa fica em vermelho)
+  pal_duracao <- c("1 semana" = "#D9D9D9", "2–3 semanas" = "#8C8C8C",
+                   "4–7 semanas" = "#111111", "8+ semanas" = vermelho)
+  
+  #media de semanas no topo de todas as musicas do periodo
+  output$kpi_tempo_media <- renderText(fmt(mean(d_f()$weeks_at_number_one), " semanas"))
+  
+  #genero que mais dura = maior media de semanas (so generos com 10+ hits)
+  output$kpi_tempo_genero <- renderText({
+    d <- d_f() %>%
+      filter(genero %in% generos_principais) %>%
+      group_by(genero) %>%
+      summarise(media = mean(weeks_at_number_one), .groups = "drop") %>%
+      arrange(desc(media))
+    if (nrow(d) == 0) "-" else d$genero[1]
+  })
+  
+  #decada com a maior media de semanas no topo
+  output$kpi_tempo_era <- renderText({
+    d <- d_f() %>%
+      group_by(decada) %>%
+      summarise(media = mean(weeks_at_number_one), .groups = "drop") %>%
+      arrange(desc(media))
+    if (nrow(d) == 0) "-" else paste0(d$decada[1], "s")
+  })
+  
+  #duas linhas: media e mediana de semanas no topo por periodo de 5 anos
+  output$tempo_periodo <- renderPlotly({
+    d <- d_f() %>%
+      group_by(periodo) %>%
+      summarise(Média = mean(weeks_at_number_one),
+                Mediana = median(weeks_at_number_one),
+                n = n(), .groups = "drop") %>%
+      pivot_longer(c(Média, Mediana), names_to = "tipo", values_to = "semanas") %>%   #1 linha por periodo e tipo
+      mutate(dica = paste0(periodo, "–", periodo + 4, "<br>", tipo, ": ", round(semanas, 1),
+                           " semanas<br>", n, " hits"))
+    precisa(d)
+    plot_ly(d, x = ~periodo, y = ~semanas, color = ~tipo,
+            colors = c("Média" = preto, "Mediana" = vermelho),
+            type = "scatter", mode = "lines+markers", text = ~dica, hoverinfo = "text",
+            line = list(width = 3)) %>%
+      estilo("Período (5 anos)", "Semanas no nº 1")
+  })
+  
+  #barras empilhadas: % de hits de cada decada por faixa de duracao no topo
+  output$tempo_faixas <- renderPlotly({
+    d <- d_f() %>%
+      mutate(faixa = cut(weeks_at_number_one, c(0, 1, 3, 7, Inf),
+                         labels = names(pal_duracao))) %>%   #agrupa as semanas em 4 faixas
+      count(decada, faixa) %>%
+      group_by(decada) %>%
+      mutate(pct = n / sum(n) * 100,   #% dentro de cada decada (cada barra soma 100)
+             decada_txt = paste0(decada, "s"),
+             dica = paste0(decada_txt, "<br>", faixa, ": ", round(pct), "% (", n, " hits)")) %>%
+      ungroup()
+    precisa(d)
+    plot_ly(d, x = ~decada_txt, y = ~pct, color = ~faixa, colors = pal_duracao,
+            type = "bar", text = ~dica, hoverinfo = "text", textposition = "none") %>%
+      estilo("Década", "% dos hits") %>%
+      layout(barmode = "stack", legend = list(title = list(text = "Tempo no nº 1")))
+  })
+  
+  #ranking das 10 musicas que ficaram mais semanas no topo
+  output$tempo_top_musicas <- renderPlotly({
+    d <- d_f() %>%
+      arrange(desc(weeks_at_number_one), ano) %>%   #empate: a mais antiga primeiro
+      head(10) %>%
+      arrange(weeks_at_number_one) %>%    #reordena de novo para a maior ficar no topo do grafico
+      mutate(rotulo = paste0(substr(song, 1, 28), " (", ano, ")"),   #corta nomes grandes em 28 letras
+             dica = paste0(song, " - ", artist, " (", ano, ")<br>",
+                           weeks_at_number_one, " semanas no nº 1"))
+    precisa(d)
+    ponto_ranking(d, "weeks_at_number_one", "rotulo", "Semanas no nº 1", amarelo, d$dica)
+  })
+  
+  #ranking de generos pela media de semanas no topo: o que esta em cima dura mais e o de baixo sai mais rapido
+  output$tempo_genero_media <- renderPlotly({
+    d <- d_f() %>%
+      filter(genero %in% generos_principais) %>%
+      group_by(genero) %>%
+      summarise(media = mean(weeks_at_number_one),
+                pct_1 = mean(weeks_at_number_one == 1) * 100,   #mean de TRUE/FALSE = proporcao
+                n = n(), .groups = "drop") %>%
+      arrange(media) %>%
+      mutate(dica = paste0(genero, "<br>Média: ", round(media, 2), " semanas<br>",
+                           round(pct_1), "% ficaram só 1 semana<br>", n, " hits"))
+    precisa(d)
+    ponto_ranking(d, "media", "genero", "Média de semanas no nº 1", preto, d$dica)
+  })
+  
+  #linhas: media de semanas no topo por decada, uma linha para cada um dos 6 generos mais populares
+  output$tempo_genero_era <- renderPlotly({
+    d <- d_f() %>%
+      filter(genero %in% generos_populares) %>%
+      group_by(decada, genero) %>%
+      summarise(media = mean(weeks_at_number_one), n = n(), .groups = "drop") %>%
+      filter(n >= 3) %>%   #com 1 ou 2 hits a media nao quer dizer nada, entao o ponto some
+      mutate(decada_txt = paste0(decada, "s"),
+             dica = paste0(genero, " (", decada_txt, ")<br>Média: ", round(media, 2),
+                           " semanas<br>", n, " hits"))
+    precisa(d, "Nenhum gênero com 3+ hits em uma década neste período")
+    plot_ly(d, x = ~decada_txt, y = ~media, color = ~genero, colors = cor_genero,
+            type = "scatter", mode = "lines+markers", text = ~dica, hoverinfo = "text",
+            line = list(width = 3)) %>%
+      estilo("Década", "Média de semanas no nº 1")
+  })
 }
