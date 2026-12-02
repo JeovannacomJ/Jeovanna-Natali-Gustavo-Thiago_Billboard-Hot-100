@@ -9,16 +9,17 @@ source("3.interfaceuser_shiny/ui.R",local = TRUE)
 
 
 
-# o server vai ficar em pasta separada!
-#server <- function(input, output) {
-   #}
+# server em pasta separada!
+
 
 source("2.server_shiny/output_todos_os_graficos.R",local = TRUE)
 
 
 
-
-
-
 # Run the application 
 shinyApp(ui = ui, server = server)
+
+
+                         
+# library(rsconnect)
+# rsconnect::deployApp()
