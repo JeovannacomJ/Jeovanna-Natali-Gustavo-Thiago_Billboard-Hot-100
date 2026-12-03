@@ -1,12 +1,14 @@
 ---
-title: "Título do Trabalho: Uma Análise Estatística de [Tema]"
+title: "Uma Análise Estatística das músicas-topo da Billboard ao longo dos anos"
 subtitle: "CE302 — Elementos de Programação para Estatística"
 author:
-  - name: "Nome do Aluno 1"
+  - name: "Gustavo Abiner Klosowski"
     affiliation: "Departamento de Estatística, UFPR"
-  - name: "Nome do Aluno 2"
+  - name: "Jeovanna Kocewicz Soares"
     affiliation: "Departamento de Estatística, UFPR"
-  - name: "Nome do Aluno 3"
+  - name: "Natali Lopes"
+    affiliation: "Departamento de Estatística, UFPR"
+  - name: "Thiago"
     affiliation: "Departamento de Estatística, UFPR"
 date: today
 date-format: "DD/MM/YYYY"
@@ -23,19 +25,23 @@ format:
     fig-cap-location: bottom
     tbl-cap-location: top
     embed-resources: true
+    css: "formato.css"
   pdf:
     toc: true
     toc-title: "Sumário"
     number-sections: true
     fig-cap-location: bottom
     tbl-cap-location: top
-bibliography: 4.referencias/referencias.bib
+bibliography: referencias.bib
 csl: https://raw.githubusercontent.com/citation-style-language/styles/master/associacao-brasileira-de-normas-tecnicas.csl 
 execute:
-  echo: true
+ # echo: true
   warning: false
   message: false
   cache: false
+editor: 
+  markdown: 
+    wrap: 72
 ---
 
 ```{r}
@@ -56,124 +62,362 @@ theme_set(theme_minimal(base_size = 12))
 set.seed(42)
 ```
 
----
-
-
+------------------------------------------------------------------------
 
 # Introdução {#sec-intro}
 
-[**Instrução**: Contextualize o tema escolhido, apresente o problema de pesquisa e enuncie os 
-objetivos da análise. O leitor deve entender *por que* o tema é relevante e *o que* será investigado.]
+A lista de músicas mais ouvidas da Billboard é uma instituição cultural
+estabelecida, a qual serve de reflexo e registro das tendências de cada
+época, bem como da evolução das preferências populares em relação à
+música através dos anos. Assim sendo, este trabalho propõe uma análise
+estatística e exploratória das músicas que lideraram a lista da
+publicação Estadunidense e seus diversos aspectos encompassados no
+conjunto de dados, com o intuito de **disponibilizar a um possível
+usuário um aplicativo (dashboard) para que possa melhor compreender tais
+dados, e suas conexões, evoluções e tendências, a partir do maior número
+possível de ângulos**.
 
-[Exemplo de parágrafo introdutório:]
+Os objetivos específicos desta análise são permitir ao usuário do
+aplicativo (dashboard):
 
-A análise de [**tema**] representa um campo de grande relevância em [**área de aplicação**]. 
-Compreender os padrões e tendências presentes nesses dados permite [**benefício ou insight esperado**]. 
-Neste contexto, o presente trabalho propõe uma análise estatística exploratória e inferencial 
-de [**descrição do conjunto de dados**], com o objetivo de [**objetivo geral**].
+-   Reconhecer tendências na evolução da música popular ao longo do
+    tempo, em relação a diversos aspectos técnicos e poéticos, por meio
+    de estatísticas descritivas e visualizações
 
-Os objetivos específicos desta análise são:
+-   Melhor compreender o espírito cultural de décadas passadas, bem como
+    suas implicações sociopolíticas, por meio das tendências já
+    mencionadas e da análise de temas e palavras
 
-- Descrever as características principais do conjunto de dados por meio de estatísticas descritivas;
-- Identificar padrões e relações entre as variáveis de interesse;
-- [Adicione objetivos específicos relevantes ao seu tema].
+-   Observar correlações entre diferentes aspectos de canções populares
 
-Este relatório está organizado da seguinte forma: a @sec-metodos descreve os dados e métodos 
-utilizados; a @sec-resultados apresenta os resultados e discussões; e a @sec-conclusao sintetiza 
-os principais achados.
+-   Observar como algumas variáveis notáveis (e.g.: gênero, gravadora e
+    tema) influenciam os mais diversos aspectos da produção musical
 
 # Materiais e Métodos {#sec-metodos}
 
 ## Conjunto de Dados
 
-[Descreva a origem, o contexto de coleta e as características gerais dos dados.]
+O conjunto de dados está contido em um arquivo .csv originalmente
+disponibilizado pelo projeto de visualização de dados "Tidy Tuesday",
+via GitHub.
 
 ```{r}
 #| label: carrega-dados
 #| echo: true
 
-# SUBSTITUA pelo carregamento dos seus dados reais
-# Exemplo com dados embutidos do R:
-dados <- datasets::mtcars |>
-  as_tibble(rownames = "modelo") |>
-  rename(
-    consumo_mpg    = mpg,
-    cilindros      = cyl,
-    cilindrada     = disp,
-    potencia_hp    = hp,
-    relacao_eixo   = drat,
-    peso_ton       = wt,
-    tempo_quarto   = qsec,
-    motor_vs       = vs,
-    transmissao    = am,
-    marchas        = gear,
-    carburadores   = carb
-  )
+dados <- readr::read_csv('https://raw.githubusercontent.com/rfordatascience/tidytuesday/main/data/2025/2025-08-26/billboard.csv')
+
+n_obs      <- nrow(dados)
+n_vars     <- ncol(dados)
 
 # Visão geral
 glimpse(dados)
 ```
 
-```{r}
-#| label: stats-basicas
-#| include: false
+### Descrição das variáveis
 
-n_obs      <- nrow(dados)
-n_vars     <- ncol(dados)
-media_cons <- mean(dados$consumo_mpg) |> round(2)
-dp_cons    <- sd(dados$consumo_mpg) |> round(2)
-min_cons   <- min(dados$consumo_mpg)
-max_cons   <- max(dados$consumo_mpg)
+Sem as modificações realizadas no pré-processamento, a base consiste de
+`r n_vars` variáveis, com `n_obs` observações. As variáveis descrevem
+diversos aspectos de cada uma das músicas - tanto parâmetros técnicos
+quanto caraterísticas subjetivas - e dos artistas que as compuseram e
+gravaram. Para esta análise, não há uma única coluna mais importante do
+que todas as outras, mas a váriavel **song** (título da música) é a que
+serve como ponto em comum entre todas as outras. Algumas das outras
+variáveis são, por exemplo:
+
+```{r}
+#| label: tbl-var
+#| echo: false
+#| tbl-cap: "Informações gerais sobre a música"
+
+tabela <- data.frame("nome no conjunto" = c("song", 
+                            "artist", 
+                            "songwriters", 
+                            "label e parent_label",
+                            "cdr_genre e discogs_genre", 
+                            "artist_place_of_origin", "key"),
+                     "descrição" = c("título da música",
+                            "nome do artista ou artistas que gravaram a versão",
+                            "compositores",
+                            "gravadora e empresa dona da gravadora",
+                            "gênero da música como descrito em fontes diferentes",
+                            "país de origem do(s) artista(s)",
+                            "tom em que a música foi gravada"))
+
+
+tabela|>
+
+  kbl(booktabs = TRUE, align = "ll") |>
+  column_spec(1, bold = TRUE) |>
+  kable_styling(
+    bootstrap_options = c("striped", "hover", "condensed"),
+    full_width = FALSE
+  )
 ```
 
-O conjunto de dados é composto por `r n_obs` observações e `r n_vars` variáveis. 
-A variável de interesse principal, consumo em milhas por galão, apresenta média de 
-`r media_cons` mpg (DP = `r dp_cons`), com valores entre `r min_cons` e `r max_cons` mpg.
+```{r}
+#| label: tbl-var2
+#| echo: false
+#| tbl-cap: "Aspectos técnicos quantificáveis das músicas"
+
+tabela <- data.frame("nome no conjunto" = c("date",
+                                              "weeks_at_number_one",
+                                               "rating_1, rating_2 e rating_3",
+                                              "overall_rating",
+                                              "loudness_d_b",
+                                              "bpm",
+                                              "energy e danceability"), 
+                     "descrição" = c("data em que a música foi lançada",
+                                     "tempo (em semanas) que a música liderou a lista",
+                                     "nota dada à música por três avaliadores distintos",
+                                     "média das três variáveis acima",
+                                     "intensidade da música na gravação (em decibeis)",
+                                     "velocidade da música na gravação",
+                                     "energia e dançabilidade medidas pelo Spotify"))
+
+
+tabela|>
+
+  kbl(booktabs = TRUE, align = "ll") |>
+  column_spec(1, bold = TRUE) |>
+  kable_styling(
+    bootstrap_options = c("striped", "hover", "condensed"),
+    full_width = FALSE
+  )
+```
+
+```{r}
+#| label: tbl-var3
+#| echo: false
+#| tbl-cap: "Variáveis booleanas (sim ou não)"
+
+tabela <- data.frame("nome no conjunto" = 
+                       c("artist_male e artist_white ", 
+                            "producer_male e producer_white", 
+                            "artist_is_a_songwriter", 
+                            "posthumous",
+                            "accordion, banjo, bongos, etc "),
+                     "descrição" = c("o artista principal é homem? É branco?",
+                            "o produtor principal é homem? É branco?",
+                            "o artista também compõe?",
+                            "a música foi lançada de forma póstuma?",
+                            "esse instrumento específico foi utilizado?"))
+
+
+tabela|>
+
+  kbl(booktabs = TRUE, align = "ll") |>
+  column_spec(1, bold = TRUE) |>
+  kable_styling(
+    bootstrap_options = c("striped", "hover", "condensed"),
+    full_width = FALSE
+  )
+```
 
 ## Pré-processamento
 
-[Descreva as etapas de limpeza, transformação ou seleção de variáveis realizadas.]
+Para que as especificidades que este trabalho propõe se tornassem
+viáveis, foi necessário realizar alterações no conjunto de dados antes
+de apresentá-lo ao usuário. As adições e mudanças mais importantes estão
+descritas abaixo.
+
+### Informações sobre data
+
+A partir da variável **date**, obtivemos separadamente o ano, o período
+(meia-década) e a década em que cada música foi lançada, os adicionando
+ao conjunto como novas colunas.
 
 ```{r}
-#| label: preprocessamento
+#|code-fold: false
 
-# Exemplo: verificação e tratamento de valores ausentes
-dados_limpos <- dados |>
-  drop_na() |>
-  mutate(
-    transmissao = factor(transmissao, levels = c(0, 1), 
-                         labels = c("Automático", "Manual")),
-    cilindros   = factor(cilindros)
-  )
+# pega so os 4 primeiros digitos da data
+dados$ano <- as.integer(substr(dados$date, 1, 4)) 
 
-cat("Observações após limpeza:", nrow(dados_limpos), "\n")
-cat("Valores ausentes removidos:", nrow(dados) - nrow(dados_limpos), "\n")
+#2025 fica de fora do dashboard inteiro (ano incompleto, so 1 hit)
+dados <- dados[dados$ano <= 2024, ] 
+
+#1987 vira 1980 e 1985 respectivamente (década e período)
+dados$decada  <- floor(dados$ano / 10) * 10   
+dados$periodo <- floor(dados$ano / 5) * 5    
+
+```
+
+### Gênero e artista principais e separação de observações
+
+Estando "gênero" e "artista" entre as variáveis mais importantes da
+base, foi necessária especial atenção. Distinguimos, por exemplo, entre
+artista principal e convidado (descrito como "feat" ou "ft."). Além
+disso, em músicas com mais de um gênero e/ou mais de um artista, tais
+informações estavam contidas na mesma observação (separadas por caracter
+especial), e portanto foi necessário separá-las - processo que também
+foi aplicado a outras variáveis. Em músicas com essa característica,
+também realizamos uma contagem do número de artistas, compositores e/ou
+gêneros.
+
+```{r}
+#| eval: false
+#| 
+#genero principal (pop; rock vira apenas pop)
+dados$genero <- sub(";.*", "", dados$cdr_genre)   #apaga tudo a partir do primeiro ";"
+dados$genero[is.na(dados$genero)] <- "Desconhecido"
+
+#artista principal: tira o "ft. ..." do nome (ex: "Rihanna ft. Drake" vira "Rihanna"),
+#senao o mesmo cantor apareceria separado em cada dueto
+dados$artista_principal <- trimws(sub("\\s+ft\\..*$", "", dados$artist))
+
+
+# Separa "Folk/Country" em dois gêneros usando o estilo (cdr_style):
+# se o estilo menciona "Country" vira Country, senão vira Folk
+eh_folk_country <- dados$genero == "Folk/Country"
+dados$genero[eh_folk_country] <- ifelse(grepl("Country", dados$cdr_style[eh_folk_country]),
+                                        "Country", "Folk")
+
+# separa temas
+#uma linha por musica x tema (separate_rows quebra os temas separados por ";" em linhas)
+temas_musica <- dados %>%
+  filter(!is.na(topico)) %>%
+  select(id, topico) %>%
+  separate_rows(topico, sep = ";") %>%
+  rename(tema = topico) %>%
+  distinct()
+
+
+#contagem de compositores
+dados$n_escritores <- lengths(strsplit(dados$songwriters, ";"))
+```
+
+### Agrupamento e filtragem por frequência
+
+Para facilitar algumas das análises e visualizações, certas colunas
+foram filtradas para mostrar apenas as observações com maior frequência.
+A escolha dos valores específicos a serem mantidos foi feita ora
+automaticamente (mostrar apenas o top n ou as valores com n ou mais
+ocorrências) ora manualmente (a partir de uma lista curada pelos
+autores).
+
+```{r}
+#| eval: false
+#grandes grupos de gravadoras (o csv nao marca quem e independente, 
+# entao independente = parent label fora desta lista)
+grupos_grandes <- c("Warner Bros.", "TimeWarner", "Sony", "CBS", "Vivendi", "Universal",
+                    "Polygram", "MCA", "EMI", "BMG", "RCA")
+
+#temas citados em pelo menos 15 hits (do mais para o menos frequente)
+contagem_temas <- sort(table(temas_musica$tema), decreasing = TRUE)
+temas_ok       <- names(contagem_temas[contagem_temas >= 15])
+
+
+#retira os instrumentos que foram usado em menos de 10 hits (ordenados do mais ao menos usado)
+#as colunas sao 0 ou 1, entao colSums soma quantos hits usaram cada instrumento
+uso_total <- colSums(dados[, instrumentos])
+instr_ok  <- names(sort(uso_total[uso_total >= 10], decreasing = TRUE))
+
+
+```
+
+### Análise de palavras
+
+Para permitir a contagem das palavras nas letras e títulos de cada
+música, foi necessário extraí-las individualmente de cada observação.
+Também mostrou-se útil remover palavras sem significado (especialmente
+artigos, preposições, interjeições e vícios de linguagem) da contagem,
+pois são muito mais comuns do que quaisquer outras.
+
+```{r}
+#| eval: false
+palavras_ignoradas <- c("oh", "ooh", "yeah", "yea", "uh", "huh", "hey", "ah", "whoa", "woah", "mmm", "hmm",
+                        "la", "na", "da", "doo", "ha", "yo", "ya", "em", "gonna", "wanna", "gotta",
+                        "ll", "ve", "re", "don", "ain", "cause", "till")
+
+
+palavras_musica <- dados %>%
+  filter(!is.na(lyrics)) %>%
+  transmute(id, lyrics = str_replace_all(lyrics, "[.]", " ")) %>%
+  unnest_tokens(palavra, lyrics) %>%                 #uma linha por palavra de cada letra
+  distinct(id, palavra) %>%                          #cada musica conta uma vez so
+  anti_join(tidytext::stop_words, by = c("palavra" = "word")) %>%   #tira "the", "and", "you"...
+  filter(!palavra %in% palavras_ignoradas, nchar(palavra) > 2, !str_detect(palavra, "[0-9]"))
+
+
+
+```
+
+### Filtragem do usuário
+
+Como esperado, grande parte do processamento é baseado no input do
+usuário. Neste caso, há um slider no painel lateral que filtra todos os
+gráficos que contêm observações ao longo do anos entre ano inicial e ano
+final. Além disso, também é possível alterar o tamanho de alguns
+rankings e quais variáveis são mostradas ou omitidas.
+
+```{r}
+#| eval: false
+  #ajusta os controles com base nos dados
+  updateSliderInput(session, "anos", min = min(dados$ano), max = max(dados$ano),
+                    value = range(dados$ano))
+  updateSelectInput(session, "genero_escritores", choices = c("Todos", todos_generos))
+  updateSelectInput(session, "inst_escolhidos", choices = instr_ok,
+                    selected = head(instr_ok, 4))   #ja comeca com os 4 mais usados marcados
+  updateSelectInput(session, "tema_escolhidos", choices = temas_ok,
+                    selected = head(temas_ok, 4))   #ja comeca com os 4 temas mais comuns marcados
+  
+  #dados filtrados pelo periodo da barra lateral
+  #reactive = refaz o calculo sozinho sempre que o slider de anos mexe
+  d_f <- reactive({
+    req(input$anos)   #espera o slider existir antes de calcular
+    dados %>% filter(ano >= input$anos[1], ano <= input$anos[2])
+  })
+  
 ```
 
 ## Técnicas Estatísticas
 
 As análises realizadas neste trabalho incluem:
 
-1. **Análise descritiva**: medidas de tendência central, dispersão e distribuição das variáveis;
-2. **Visualização exploratória**: histogramas, boxplots e gráficos de dispersão;
-3. **[Adicione as técnicas que você usará]**: ex. teste de hipóteses, correlação, regressão.
+1.  **Análise descritiva**: contagens, porcentagens e medidas de
+    tendência central (especialmente média e mediana), foram utilizadas
+    na maior parte das visualizações. Além disso, algumas métricas mais
+    complexas foram utilizadas pontualmente, como o índice de Simpson e
+    o z-score.
 
-Todas as análises foram conduzidas no ambiente R [@R2024], com auxílio dos pacotes 
-`tidyverse` [@Wickham2019] e `ggplot2` [@Wickham2016].
+2.  **Visualização exploratória (tradicional)**: diversos tipos de
+    gráficos e técnicas de visualização comuns foram utilizados
+    múltiplas vezes, com diferentes variáveis. Dentre elas, estão
+    gráficos de barras (horizontais, verticais, verticais agrupadas e
+    verticais empilhadas), gráficos de linhas (para progressão ao longo
+    do tempo, por vezes comparando múltiplas variáveis), gráficos de
+    diferença, histogramas e scatter-plots. Informações notáveis também
+    foram mostradas como números brutos por meio de cards. Técnicas de
+    design, como color-coding, foram cruciais para possibilitar a
+    compreensão de tais visualizações.
+
+3.  **Visualização exploratória (específica)**: visualizações de dados
+    menos usuais também foram aplicadas em análises em que se mostraram
+    superiores às tradicionais. Mapas de calor foram utilizados como uma
+    forma mais concisa e esteticamente agradável de demonstrar a
+    frequência de observações, e uma nuvem de palavras serviu um
+    propósito similar na análise das letras das canções.
+
+4.  **Análise de correlação**: scatter plots foram utilizados como forma
+    de observar correlações entre certas duplas de variáveis, por vezes
+    com a área ou cor dos círculos indicando uma terceira
+
+Todas as análises foram conduzidas no ambiente R [@R2024], com auxílio
+dos pacotes `tidyverse` [@Wickham2019] e `ggplot2` [@Wickham2016].
 
 # Resultados e Discussão {#sec-resultados}
 
 ## Análise Descritiva
 
-A @tbl-descritiva apresenta as principais estatísticas descritivas das variáveis numéricas do 
-conjunto de dados.
+A @tbl-descritiva apresenta as principais estatísticas descritivas das
+variáveis numéricas do conjunto de dados.
 
 ```{r}
 #| label: tbl-descritiva
 #| tbl-cap: "Estatísticas descritivas das variáveis numéricas."
 
-dados_limpos |>
-  select(consumo_mpg, cilindrada, potencia_hp, peso_ton) |>
+dados |>
+  select(weeks_at_number_one, overall_rating, bpm) |>
   summarise(across(everything(), list(
     Média  = \(x) round(mean(x), 2),
     Mediana = \(x) round(median(x), 2),
@@ -190,41 +434,10 @@ dados_limpos |>
   )
 ```
 
-## Distribuição das Variáveis
-
-A @fig-histogramas apresenta a distribuição das principais variáveis do conjunto de dados.
-
-```{r}
-#| label: fig-histogramas
-#| fig-cap: "Distribuição de consumo e potência dos veículos."
-#| fig-subcap:
-#|   - "Consumo (mpg)"
-#|   - "Potência (hp)"
-#| layout-ncol: 2
-#| fig-width: 5
-#| fig-height: 4
-
-# Histograma 1: consumo
-ggplot(dados_limpos, aes(x = consumo_mpg)) +
-  geom_histogram(bins = 10, fill = "#2C7BB6", color = "white", alpha = 0.85) +
-  geom_vline(aes(xintercept = mean(consumo_mpg)), 
-             color = "#D7191C", linetype = "dashed", linewidth = 1) +
-  labs(x = "Consumo (mpg)", y = "Frequência") +
-  annotate("text", x = mean(dados_limpos$consumo_mpg) + 1.5, 
-           y = 7, label = paste0("Média: ", round(mean(dados_limpos$consumo_mpg), 1)),
-           color = "#D7191C", size = 3.5)
-
-# Histograma 2: potência
-ggplot(dados_limpos, aes(x = potencia_hp)) +
-  geom_histogram(bins = 10, fill = "#1A9641", color = "white", alpha = 0.85) +
-  geom_vline(aes(xintercept = mean(potencia_hp)), 
-             color = "#D7191C", linetype = "dashed", linewidth = 1) +
-  labs(x = "Potência (hp)", y = "Frequência")
-```
-
 ## Análise por Grupos
 
-A @fig-boxplot mostra a distribuição do consumo segundo o tipo de transmissão.
+A @fig-boxplot mostra a distribuição do consumo segundo o tipo de
+transmissão.
 
 ```{r}
 #| label: fig-boxplot
@@ -232,32 +445,9 @@ A @fig-boxplot mostra a distribuição do consumo segundo o tipo de transmissão
 #| fig-width: 7
 #| fig-height: 4.5
 
-ggplot(dados_limpos, aes(x = transmissao, y = consumo_mpg, fill = cilindros)) +
-  geom_boxplot(alpha = 0.75, outlier.shape = 21) +
-  scale_fill_brewer(palette = "Set2", name = "Cilindros") +
-  labs(
-    x     = "Tipo de Transmissão",
-    y     = "Consumo (mpg)",
-    title = "Distribuição do consumo por transmissão e cilindros"
-  ) +
-  theme(legend.position = "right")
 ```
 
-```{r}
-#| label: stats-grupos
-#| include: false
-
-resumo_trans <- dados_limpos |>
-  group_by(transmissao) |>
-  summarise(media = round(mean(consumo_mpg), 1), .groups = "drop")
-
-media_manual    <- resumo_trans |> filter(transmissao == "Manual") |> pull(media)
-media_automatico <- resumo_trans |> filter(transmissao == "Automático") |> pull(media)
-```
-
-Veículos com transmissão manual apresentaram consumo médio de `r media_manual` mpg, 
-superior ao observado em veículos automáticos (`r media_automatico` mpg), 
-sugerindo que [**interprete o resultado no contexto do seu tema**].
+, sugerindo que \[**interprete o resultado no contexto do seu tema**\].
 
 ## Relação Entre Variáveis
 
@@ -269,51 +459,33 @@ A @fig-dispersao explora a relação entre peso e consumo dos veículos.
 #| fig-width: 7
 #| fig-height: 4.5
 
-ggplot(dados_limpos, aes(x = peso_ton, y = consumo_mpg, 
-                          color = transmissao, shape = transmissao)) +
-  geom_point(size = 3, alpha = 0.8) +
-  geom_smooth(method = "lm", se = TRUE, alpha = 0.15) +
-  scale_color_manual(values = c("Automático" = "#E66101", "Manual" = "#5E3C99"),
-                     name = "Transmissão") +
-  scale_shape_manual(values = c(16, 17), name = "Transmissão") +
-  labs(
-    x = "Peso (1000 lbs)",
-    y = "Consumo (mpg)",
-    title = "Peso vs. Consumo por tipo de transmissão"
-  )
+ 
 ```
 
-[**Interprete o gráfico**: O que a relação entre as variáveis indica? Há algum padrão interessante?]
+\[**Interprete o gráfico**: O que a relação entre as variáveis indica?
+Há algum padrão interessante?\]
 
 # Conclusão {#sec-conclusao}
 
-[**Instrução**: Sintetize os principais achados, retomando os objetivos enunciados na @sec-intro. 
-Não apresente resultados novos aqui — apenas interprete e contextualize o que foi encontrado.]
+Podemos entender os comportamentos de musicas populares.
 
-Este trabalho apresentou uma análise estatística de [**tema**], com base em um conjunto de 
-dados contendo `r n_obs` observações. Os principais achados foram:
-
-- [Achado 1 — com referência à seção ou figura correspondente, ex.: conforme @fig-boxplot];
-- [Achado 2];
-- [Achado 3].
-
-[Limitações do estudo e sugestões para trabalhos futuros, se pertinente.]
-
-::: {.callout-note}
+::: callout-note
 # Declaração de Uso de Inteligência Artificial
 
-Este trabalho utilizou ferramentas de inteligência artificial (IA) como auxílio no processo de elaboração. 
-Especificamente, [**descreva aqui**: ex. "o assistente Claude (Anthropic) foi utilizado para revisão 
-gramatical e sugestões de estrutura textual"]. Todas as análises estatísticas, interpretações dos 
-resultados e conclusões são de responsabilidade exclusiva dos autores. O uso de IA foi restrito a 
-[**descreva a limitação**: ex. "apoio na escrita e formatação, não na condução das análises"]. 
-Os autores declaram que revisaram criticamente todo o conteúdo gerado com auxílio de IA.
+Este trabalho utilizou ferramentas de inteligência artificial (IA) como
+auxílio no processo de elaboração. Especificamente, \[**descreva aqui**:
+ex. "o assistente Claude (Anthropic) foi utilizado para revisão
+gramatical e sugestões de estrutura textual"\]. Todas as análises
+estatísticas, interpretações dos resultados e conclusões são de
+responsabilidade exclusiva dos autores. O uso de IA foi restrito a
+\[**descreva a limitação**: ex. "apoio na escrita e formatação, não na
+condução das análises"\]. Os autores declaram que revisaram criticamente
+todo o conteúdo gerado com auxílio de IA.
 :::
 
----
+------------------------------------------------------------------------
 
 # Referências {.unnumbered}
 
 ::: {#refs}
 :::
-

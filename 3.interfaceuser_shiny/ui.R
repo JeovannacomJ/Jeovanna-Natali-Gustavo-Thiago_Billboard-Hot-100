@@ -11,7 +11,7 @@ ui <- dashboardPage(
   # cabeçalho
   #__________________________________________________________
   header = dashboardHeader(
-    title = dashboardBrand(title = "UFPR-2025")
+    title = dashboardBrand(title = "UFPR-2026")
   ),
   
   
@@ -47,7 +47,7 @@ ui <- dashboardPage(
   
   # rodape
   #__________________________________________________________________
-  footer = dashboardFooter(left = "UFPR - 2025"),
+  footer = dashboardFooter(left = "UFPR - 2026"),
   
   
   # corpo
